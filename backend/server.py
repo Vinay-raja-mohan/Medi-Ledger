@@ -44,6 +44,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# ============= ROOT ENDPOINT =============
+
+@api_router.get("/")
+async def root():
+    return {"message": "MediLedger API v1.0", "status": "running"}
+
 # ============= AUTH ENDPOINTS =============
 
 @api_router.post("/auth/register", response_model=User)
