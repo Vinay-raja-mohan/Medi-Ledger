@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button } from './components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/ui/card';
+import { Button } from '../components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { toast } from 'sonner';
 import { Wallet, FileUp, Shield, LogOut } from 'lucide-react';
-import apiService from './services/apiService';
-import web3Service from './services/web3Service';
-import { PatientDashboard } from './components/PatientDashboard';
-import { DoctorDashboard } from './components/DoctorDashboard';
+import apiService from '../services/apiService';
+import web3Service from '../services/web3Service';
+import { PatientDashboard } from '../components/PatientDashboard';
+import { DoctorDashboard } from '../components/DoctorDashboard';
 
 export const Dashboard = () => {
   const navigate = useNavigate();
