@@ -299,4 +299,122 @@ async def get_outgoing_requests(credentials: HTTPAuthorizationCredentials = Depe
         raise HTTPException(status_code=403, detail="Only doctors can view outgoing requests")
     
     requests = await db.access_requests.find({"doctor_id": user['id']}, {"_id": 0}).to_list(100)
-    return requests\n\n@api_router.post(\"/access/grant/{request_id}\")\nasync def grant_access(\n    request_id: str,\n    blockchain_tx: str = Form(...),\n    credentials: HTTPAuthorizationCredentials = Depends(security)\n):\n    payload = get_current_user(credentials)\n    user = await db.users.find_one({\"id\": payload['sub']}, {\"_id\": 0})\n    \n    if not user:\n        raise HTTPException(status_code=404, detail=\"User not found\")\n    \n    if user['role'] != UserRole.PATIENT:\n        raise HTTPException(status_code=403, detail=\"Only patients can grant access\")\n    \n    access_req = await db.access_requests.find_one({\"id\": request_id}, {\"_id\": 0})\n    if not access_req:\n        raise HTTPException(status_code=404, detail=\"Request not found\")\n    \n    if access_req['patient_id'] != user['id']:\n        raise HTTPException(status_code=403, detail=\"Access denied\")\n    \n    # Update request status\n    await db.access_requests.update_one(\n        {\"id\": request_id},\n        {\"$set\": {\n            \"status\": AccessStatus.APPROVED,\n            \"blockchain_tx\": blockchain_tx,\n            \"updated_at\": datetime.now(timezone.utc).isoformat()\n        }}\n    )\n    \n    # Log blockchain event\n    await db.blockchain_logs.insert_one({\n        'id': str(uuid.uuid4()),\n        'tx_hash': blockchain_tx,\n        'event_type': 'AccessGranted',\n        'user_address': user.get('wallet_address', ''),\n        'timestamp': datetime.now(timezone.utc).isoformat()\n    })\n    \n    return {\"message\": \"Access granted successfully\"}\n\n@api_router.post(\"/access/revoke/{request_id}\")\nasync def revoke_access(\n    request_id: str,\n    blockchain_tx: str = Form(...),\n    credentials: HTTPAuthorizationCredentials = Depends(security)\n):\n    payload = get_current_user(credentials)\n    user = await db.users.find_one({\"id\": payload['sub']}, {\"_id\": 0})\n    \n    if not user:\n        raise HTTPException(status_code=404, detail=\"User not found\")\n    \n    if user['role'] != UserRole.PATIENT:\n        raise HTTPException(status_code=403, detail=\"Only patients can revoke access\")\n    \n    access_req = await db.access_requests.find_one({\"id\": request_id}, {\"_id\": 0})\n    if not access_req:\n        raise HTTPException(status_code=404, detail=\"Request not found\")\n    \n    if access_req['patient_id'] != user['id']:\n        raise HTTPException(status_code=403, detail=\"Access denied\")\n    \n    # Update request status\n    await db.access_requests.update_one(\n        {\"id\": request_id},\n        {\"$set\": {\n            \"status\": AccessStatus.REVOKED,\n            \"blockchain_tx\": blockchain_tx,\n            \"updated_at\": datetime.now(timezone.utc).isoformat()\n        }}\n    )\n    \n    # Log blockchain event\n    await db.blockchain_logs.insert_one({\n        'id': str(uuid.uuid4()),\n        'tx_hash': blockchain_tx,\n        'event_type': 'AccessRevoked',\n        'user_address': user.get('wallet_address', ''),\n        'timestamp': datetime.now(timezone.utc).isoformat()\n    })\n    \n    return {\"message\": \"Access revoked successfully\"}\n\n@api_router.get(\"/users/search\")\nasync def search_users(\n    role: str = None,\n    email: str = None,\n    credentials: HTTPAuthorizationCredentials = Depends(security)\n):\n    payload = get_current_user(credentials)\n    \n    query = {}\n    if role:\n        query['role'] = role\n    if email:\n        query['email'] = {\"$regex\": email, \"$options\": \"i\"}\n    \n    users = await db.users.find(query, {\"_id\": 0, \"password_hash\": 0}).to_list(100)\n    return users\n\n# Include the router in the main app\napp.include_router(api_router)\n\napp.add_middleware(\n    CORSMiddleware,\n    allow_credentials=True,\n    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),\n    allow_methods=[\"*\"],\n    allow_headers=[\"*\"],\n)\n\n@app.on_event(\"shutdown\")\nasync def shutdown_db_client():\n    client.close()\n
+    return requests
+
+@api_router.post("/access/grant/{request_id}")
+async def grant_access(
+    request_id: str,
+    blockchain_tx: str = Form(...),
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    payload = get_current_user(credentials)
+    user = await db.users.find_one({"id": payload['sub']}, {"_id": 0})
+    
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    if user['role'] != UserRole.PATIENT:
+        raise HTTPException(status_code=403, detail="Only patients can grant access")
+    
+    access_req = await db.access_requests.find_one({"id": request_id}, {"_id": 0})
+    if not access_req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    
+    if access_req['patient_id'] != user['id']:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Update request status
+    await db.access_requests.update_one(
+        {"id": request_id},
+        {"$set": {
+            "status": AccessStatus.APPROVED,
+            "blockchain_tx": blockchain_tx,
+            "updated_at": datetime.now(timezone.utc).isoformat()
+        }}
+    )
+    
+    # Log blockchain event
+    await db.blockchain_logs.insert_one({
+        'id': str(uuid.uuid4()),
+        'tx_hash': blockchain_tx,
+        'event_type': 'AccessGranted',
+        'user_address': user.get('wallet_address', ''),
+        'timestamp': datetime.now(timezone.utc).isoformat()
+    })
+    
+    return {"message": "Access granted successfully"}
+
+@api_router.post("/access/revoke/{request_id}")
+async def revoke_access(
+    request_id: str,
+    blockchain_tx: str = Form(...),
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    payload = get_current_user(credentials)
+    user = await db.users.find_one({"id": payload['sub']}, {"_id": 0})
+    
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    if user['role'] != UserRole.PATIENT:
+        raise HTTPException(status_code=403, detail="Only patients can revoke access")
+    
+    access_req = await db.access_requests.find_one({"id": request_id}, {"_id": 0})
+    if not access_req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    
+    if access_req['patient_id'] != user['id']:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Update request status
+    await db.access_requests.update_one(
+        {"id": request_id},
+        {"$set": {
+            "status": AccessStatus.REVOKED,
+            "blockchain_tx": blockchain_tx,
+            "updated_at": datetime.now(timezone.utc).isoformat()
+        }}
+    )
+    
+    # Log blockchain event
+    await db.blockchain_logs.insert_one({
+        'id': str(uuid.uuid4()),
+        'tx_hash': blockchain_tx,
+        'event_type': 'AccessRevoked',
+        'user_address': user.get('wallet_address', ''),
+        'timestamp': datetime.now(timezone.utc).isoformat()
+    })
+    
+    return {"message": "Access revoked successfully"}
+
+@api_router.get("/users/search")
+async def search_users(
+    role: str = None,
+    email: str = None,
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    payload = get_current_user(credentials)
+    
+    query = {}
+    if role:
+        query['role'] = role
+    if email:
+        query['email'] = {"$regex": email, "$options": "i"}
+    
+    users = await db.users.find(query, {"_id": 0, "password_hash": 0}).to_list(100)
+    return users
+
+# Include the router in the main app
+app.include_router(api_router)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=True,
+    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.on_event("shutdown")
+async def shutdown_db_client():
+    client.close()
